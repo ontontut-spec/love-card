@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Для тебя ❤️</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #fff;
+    }
+
+    body.revealed {
+      background: radial-gradient(circle at 50% 40%, #1b0a24 0%, #0a0512 65%, #040208 100%);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Стартовый слой с маленьким серым сердечком (фон прозрачный, чтобы был виден салют на canvas) */
+    .intro-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 1s ease;
+    }
+
+    .intro-screen.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Удобная область нажатия вокруг маленького сердечка */
+    .intro-heart-btn {
+      width: 84px;
+      height: 84px;
+      border: none;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .intro-heart-svg {
+      width: 30px;
+      height: 30px;
+      fill: #6e6e77;
+      filter: drop-shadow(0 0 6px rgba(130, 130, 145, 0.25));
+      transition: fill 0.4s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), filter 0.4s ease, opacity 0.45s ease;
+      animation: subtleBreath 2.4s ease-in-out infinite;
+    }
+
+    @keyframes subtleBreath {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+
+    /* После нажатия сердечко становится ярко-красным */
+    .intro-heart-btn.active .intro-heart-svg {
+      animation: none;
+      fill: #ff2255;
+      filter: drop-shadow(0 0 20px rgba(255, 34, 85, 0.95));
+      transform: scale(1.45);
+    }
+
+    /* Растворение сердечка в момент вылета салюта */
+    .intro-heart-btn.dissolve .intro-heart-svg {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+
+    .intro-hint {
+      margin-top: 8px;
+      font-size: 12px;
+      letter-spacing: 0.6px;
+      color: rgba(160, 160, 172, 0.55);
+      transition: opacity 0.35s ease;
+    }
+
+    .intro-screen.activated .intro-hint {
+      opacity: 0;
+    }
+
+    /* Кнопка музыки (появляется после перехода) */
+    .music-btn {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 5;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 160, 215, 0.35);
+      background: rgba(24, 10, 36, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #ffe6f2;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.9s ease, transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .music-btn.shown {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .music-btn:active {
+      transform: scale(0.95);
+    }
+
+    .music-btn.playing {
+      border-color: rgba(255, 95, 175, 0.75);
+      background: rgba(82, 18, 62, 0.65);
+      box-shadow: 0 0 14px rgba(255, 64, 150, 0.35);
+    }
+
+    /* Блок пожеланий внизу экрана */
+    .text-overlay {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 7%;
+      padding: 0 24px;
+      text-align: center;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      transition: opacity 1s ease;
+    }
+
+    .text-overlay.shown {
+      opacity: 1;
+    }
+
+    .phrase {
+      font-size: clamp(19px, 4.8vw, 26px);
+      font-weight: 600;
+      line-height: 1.4;      letter-spacing: 0.3px;
+      color: #ffe6f2;
+      text-shadow: 0 0 18px rgba(255, 64, 140, 0.8), 0 2px 10px rgba(0, 0, 0, 0.85);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.8s ease, transform 0.8s ease;
+    }
+
+    .phrase.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hint {
+      margin-top: 12px;
+      font-size: 13px;
+      color: rgba(255, 210, 232, 0.6);
+      letter-spacing: 0.4px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Интро-экран с маленьким серым сердечком -->
+  <div id="intro-screen" class="intro-screen">
+    <button id="intro-heart-btn" class="intro-heart-btn" type="button" aria-label="Открыть">
+      <svg class="intro-heart-svg" viewBox="0 0 24 24">
+        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+      </svg>
+    </button>
+    <div class="intro-hint">нажми</div>
+  </div>
+
+  <canvas id="scene"></canvas>
+
+  <!-- Файл music.mp3 должен лежать в той же папке, что и index.html -->
+  <audio id="bg-music" src="music.mp3" loop preload="auto" crossorigin="anonymous"></audio>
+
+  <button id="music-btn" class="music-btn" type="button">🎵 Музыка</button>
+
+  <div id="text-overlay" class="text-overlay">
+    <div id="phrase" class="phrase"></div>
+    <div id="hint" class="hint">Нажми на экран ✨</div>
+  </div>
+
+  <script>
+    // Инициализация Telegram Web App
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor("#000000");
+      if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
+    }
+
+    // Фразы внизу экрана
+    const PHRASES = [
+      "Ты — самое лучшее, что со мной случалось ❤️",
+      "Рядом с тобой время замирает",
+      "Твоя улыбка освещает даже самый хмурый день ✨",
+      "Спасибо, что делаешь меня счастливым",
+      "Я безумно тебя люблю кристя 💕"
+    ];
+
+    // Фраза, из которой строится силуэт сердца
+    const LOVE_UNIT = "!ЛЮБЛЮ ТЕБЯ КРИСТЯ!";
+    const BURST_WORD = "ты самааая лучшая❤️";
+
+    const introScreen = document.getElementById("intro-screen");
+    const introHeartBtn = document.getElementById("intro-heart-btn");
+    const textOverlay = document.getElementById("text-overlay");
+    const phraseEl = document.getElementById("phrase");
+    const musicEl = document.getElementById("bg-music");
+    const musicBtn = document.getElementById("music-btn");
+
+    let phraseIndex = 0;
+    let phraseTimer = null;
+
+    function showPhrase(index) {
+      phraseEl.classList.remove("visible");
+      setTimeout(() => {
+        phraseEl.textContent = PHRASES[index];
+        phraseEl.classList.add("visible");
+      }, 350);
+    }
+
+    function startPhrases() {
+      showPhrase(phraseIndex);
+      phraseTimer = setInterval(() => {
+        phraseIndex = (phraseIndex + 1) % PHRASES.length;
+        showPhrase(phraseIndex);
+      }, 4000);
+    }
+
+    // --- Аудио и анализатор бита (Web Audio API) ---
+    let audioCtx = null;
+    let analyser = null;
+    let freqData = null;
+    let isPlaying = false;
+
+    function setupAudioAnalyzer() {
+      if (audioCtx) return;
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+
+      audioCtx = new AudioContextClass();
+      const source = audioCtx.createMediaElementSource(musicEl);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.72;
+
+      source.connect(analyser);
+      analyser.connect(audioCtx.destination);
+
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+    }
+
+    async function startMusic() {
+      try {
+        setupAudioAnalyzer();
+        if (audioCtx && audioCtx.state === "suspended") {
+          await audioCtx.resume();
+        }
+        await musicEl.play();
+        isPlaying = true;
+        musicBtn.textContent = "🔊 Музыка вкл";
+        musicBtn.classList.add("playing");
+      } catch (err) {        musicBtn.textContent = "⚠️ Нет music.mp3";
+        console.warn("Не удалось запустить музыку:", err);
+      }
+    }
+
+    function pauseMusic() {
+      musicEl.pause();
+      isPlaying = false;
+      musicBtn.textContent = "🔇 Музыка выкл";
+      musicBtn.classList.remove("playing");
+    }
+
+    musicBtn.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+    });
+
+    musicBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (isPlaying) {
+        pauseMusic();
+      } else {
+        startMusic();
+      }
+    });
+
+    // Настройка Canvas
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener("resize", resize);
+    resize();
+
+    // Параметрическая формула сердца
+    function heartPoint(t) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(
+        13 * Math.cos(t) -
+        5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) -
+        Math.cos(4 * t)
+      );
+      return { x, y };
+    }
+
+    // Построение контура сердца для маски и свечения
+    function traceHeartPath(scaleX, scaleY) {
+      ctx.beginPath();
+      const steps = 150;
+      for (let i = 0; i <= steps; i++) {
+        const t = (Math.PI * 2 * i) / steps;
+        const pt = heartPoint(t);
+        const x = pt.x * scaleX;
+        const y = pt.y * scaleY;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    }
+
+    // Фоновые звёзды
+    const stars = Array.from({ length: 85 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: Math.random() * 1.6 + 0.4,
+      phase: Math.random() * Math.PI * 2,
+      speed: Math.random() * 0.02 + 0.01
+    }));
+
+    // Мерцающие искры по контуру сердца
+    const edgeSparks = Array.from({ length: 100 }, (_, i) => ({
+      baseT: (Math.PI * 2 * i) / 100,
+      offset: (Math.random() - 0.5) * 1.2,
+      size: Math.random() * 1.7 + 0.7,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    // Частицы салюта и нажатий
+    const burstItems = [];
+
+    // Салют из слов "love" при нажатии на начальное сердечко
+    function spawnLoveFirework(x, y) {
+      // Яркие искры салюта
+      for (let i = 0; i < 42; i++) {
+        const angle = (Math.PI * 2 * i) / 42 + (Math.random() - 0.5) * 0.15;
+        const speed = Math.random() * 6.5 + 2.2;
+        burstItems.push({
+          type: "spark",
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          drag: 0.96,
+          gravity: 0.035,
+          life: 1,
+          decay: 0.013 + Math.random() * 0.008,
+          size: Math.random() * 3.2 + 1.8,
+          hue: 315 + Math.random() * 55
+        });
+      }
+
+      // Слова "love", вылетающие салютом во все стороны
+      const wordCount = 30;
+      for (let i = 0; i < wordCount; i++) {
+        const angle = (Math.PI * 2 * i) / wordCount + (Math.random() - 0.5) * 0.22;
+        const isOuter = i % 2 === 0;
+        const speed = isOuter
+          ? Math.random() * 3.2 + 4.4
+          : Math.random() * 2.2 + 2.1;
+
+        burstItems.push({
+          type: "love",
+          text: "love",
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          drag: 0.968,
+          gravity: 0.025,
+          life: 1,
+          decay: 0.009 + Math.random() * 0.004,
+          fontSize: isOuter
+            ? Math.round(14 + Math.random() * 8)
+            : Math.round(11 + Math.random() * 5),
+          rotation: (Math.random() - 0.5) * 0.5,
+          hue: 310 + Math.random() * 60
+        });
+      }
+    }
+
+    // Салют при нажатии на экран в основной сцене
+    function spawnBurst(x, y) {
+      for (let i = 0; i < 18; i++) {        const angle = (Math.PI * 2 * i) / 18 + Math.random() * 0.25;
+        const speed = Math.random() * 3.5 + 1.5;
+        burstItems.push({
+          type: "spark",
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1,
+          drag: 0.985,
+          gravity: 0.05,
+          life: 1,
+          decay: 0.022,
+          size: Math.random() * 3 + 2,
+          hue: 300 + Math.random() * 65
+        });
+      }
+
+      for (let i = 0; i < 3; i++) {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.4;
+        const speed = Math.random() * 1.8 + 1.2;
+        burstItems.push({
+          type: "word",
+          text: BURST_WORD,
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.8,
+          drag: 0.99,
+          gravity: 0.02,
+          life: 1,
+          decay: 0.015,
+          fontSize: 13,
+          rotation: 0,
+          hue: 315 + Math.random() * 50
+        });
+      }
+    }
+
+    // Отрисовка всех частиц салюта и слов
+    function renderBurstItems() {
+      if (burstItems.length === 0) return;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let i = burstItems.length - 1; i >= 0; i--) {
+        const b = burstItems[i];
+        b.vx *= b.drag;
+        b.vy *= b.drag;
+        b.vy += b.gravity;
+        b.x += b.vx;
+        b.y += b.vy;
+        b.life -= b.decay;
+
+        if (b.life <= 0) {
+          burstItems.splice(i, 1);
+          continue;
+        }
+
+        if (b.type === "spark") {
+          ctx.fillStyle = "hsla(" + b.hue + ", 100%, 74%, " + b.life.toFixed(2) + ")";
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.size * b.life, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          if (b.rotation) ctx.rotate(b.rotation);
+          const scale = b.type === "love" ? 0.75 + 0.45 * Math.sin((1 - b.life) * Math.PI) : 1;
+          ctx.scale(scale, scale);
+          ctx.font =
+            (b.type === "love" ? "700 " : "600 ") +
+            b.fontSize +
+            "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+          ctx.fillStyle = "hsla(" + b.hue + ", 100%, 78%, " + Math.min(1, b.life * 1.25).toFixed(2) + ")";
+          ctx.fillText(b.text, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // --- Плавный переход с интро-экрана через салют из слов "love" ---
+    let introTriggered = false;
+    let sceneStarted = false;
+    let revealProgress = 0;
+
+    introHeartBtn.addEventListener("click", () => {
+      if (introTriggered) return;
+      introTriggered = true;
+
+      // 1. Запускаем музыку сразу при нажатии
+      startMusic();
+
+      // 2. Маленькое сердечко становится ярко-красным
+      introHeartBtn.classList.add("active");
+      introScreen.classList.add("activated");
+
+      // Определяем точный центр маленького сердечка для вылета салюта
+      const rect = introHeartBtn.getBoundingClientRect();
+      const heartCenterX = rect.left + rect.width / 2;
+      const heartCenterY = rect.top + rect.height / 2;
+
+      // 3. Через 300 мс из красного сердечка вылетает салют из слов "love"
+      setTimeout(() => {
+        spawnLoveFirework(heartCenterX, heartCenterY);
+        introHeartBtn.classList.add("dissolve");
+      }, 300);
+
+      // 4. После разлёта салюта плавно открываем основную сцену и пожелания
+      setTimeout(() => {
+        introScreen.classList.add("fade-out");
+        document.body.classList.add("revealed");
+
+        if (tg) {
+          if (tg.setHeaderColor) tg.setHeaderColor("#0a0512");
+          if (tg.setBackgroundColor) tg.setBackgroundColor("#040208");
+        }
+
+        sceneStarted = true;
+        musicBtn.classList.add("shown");
+        textOverlay.classList.add("shown");
+        startPhrases();
+
+        setTimeout(() => {
+          introScreen.style.display = "none";
+        }, 1100);
+      }, 1150);
+    });    window.addEventListener("pointerdown", (e) => {
+      if (!sceneStarted) return;
+      if (e.target.closest("#music-btn")) return;
+
+      spawnBurst(e.clientX, e.clientY);
+      clearInterval(phraseTimer);
+      phraseIndex = (phraseIndex + 1) % PHRASES.length;
+      showPhrase(phraseIndex);
+      phraseTimer = setInterval(() => {
+        phraseIndex = (phraseIndex + 1) % PHRASES.length;
+        showPhrase(phraseIndex);
+      }, 4000);
+    });
+
+    // Неоновая палитра переливов (фиолетовый -> розовый -> алый -> коралловый)
+    function paletteHue(time, shift) {
+      const wave = 0.5 + 0.5 * Math.sin(time * 0.95 + shift);
+      return (285 + wave * 90) % 360;
+    }
+
+    // Вычисление силы баса/бита (от 0 до 1)
+    let smoothBass = 0;
+
+    function getBassEnergy() {
+      if (!isPlaying || !analyser || !freqData) return 0;
+
+      analyser.getByteFrequencyData(freqData);
+
+      let sum = 0;
+      const bassBins = 6;
+      for (let i = 0; i < bassBins; i++) {
+        sum += freqData[i];
+      }
+      const raw = sum / (bassBins * 255);
+
+      if (raw > smoothBass) {
+        smoothBass += (raw - smoothBass) * 0.55;
+      } else {
+        smoothBass += (raw - smoothBass) * 0.16;
+      }
+
+      return smoothBass;
+    }
+
+    let time = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Пока идёт интро и салют из слов "love" на чёрном фоне
+      if (!sceneStarted) {
+        ctx.fillStyle = burstItems.length > 0 ? "rgba(0, 0, 0, 0.24)" : "#000";
+        ctx.fillRect(0, 0, width, height);
+        renderBurstItems();
+        return;
+      }
+
+      time += 0.016;
+      revealProgress = Math.min(1, revealProgress + 0.014);
+      const ease = 1 - Math.pow(1 - revealProgress, 3);
+
+      // Очистка кадра с лёгким затемнением
+      ctx.fillStyle = "rgba(7, 3, 13, 0.35)";
+      ctx.fillRect(0, 0, width, height);
+
+      // Звёздное небо
+      for (const s of stars) {
+        s.phase += s.speed;
+        const alpha = (0.25 + 0.55 * (0.5 + 0.5 * Math.sin(s.phase))) * ease;
+        ctx.fillStyle = "rgba(255, 225, 245, " + alpha.toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Пульсация под бит музыки или спокойное сердцебиение
+      const bass = getBassEnergy();
+      const beatKick = Math.pow(bass, 1.7);
+
+      let beat;
+      if (isPlaying) {
+        beat = 0.98 + beatKick * 0.24;
+      } else {
+        beat =
+          1 +
+          0.055 * Math.pow(Math.sin(time * 2.2), 4) +
+          0.022 * Math.sin(time * 4.4);
+      }
+
+      // Плавное вырастание сердца из центра при открытии
+      const revealScale = 0.18 + 0.82 * ease;
+      const baseScale = (Math.min(width, height) / 35) * beat * revealScale;
+      const tiltX = 0.92 + 0.08 * Math.cos(time * 0.9);
+      const scaleX = baseScale * tiltX;
+      const scaleY = baseScale;
+
+      const centerX = width / 2 + Math.sin(time * 0.75) * 9 * ease;
+      const centerY = height * 0.4 + Math.sin(time * 1.3) * 11 * ease;
+      const tiltAngle = Math.sin(time * 0.65) * 0.055;
+
+      // Фоновое неоновое свечение
+      const h1 = paletteHue(time, 0);
+      const h2 = paletteHue(time, 1.8);
+      const glowRadius = Math.max(1, baseScale * (22 + beatKick * 7));
+      const glowAlpha = Math.min(0.6, 0.28 + beatKick * 0.32) * ease;
+
+      const bgGlow = ctx.createRadialGradient(
+        centerX,
+        centerY,
+        Math.max(1, baseScale * 2),
+        centerX,
+        centerY,
+        glowRadius
+      );
+      bgGlow.addColorStop(0, "hsla(" + h1 + ", 95%, 55%, " + glowAlpha.toFixed(2) + ")");
+      bgGlow.addColorStop(0.5, "hsla(" + h2 + ", 85%, 42%, " + ((0.1 + beatKick * 0.14) * ease).toFixed(2) + ")");
+      bgGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = bgGlow;
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.globalAlpha = ease;
+      ctx.translate(centerX, centerY);
+      ctx.rotate(tiltAngle);
+
+      // 1. Внутренняя подложка силуэта      traceHeartPath(scaleX, scaleY);
+      ctx.fillStyle = "hsla(" + h1 + ", 80%, 16%, " + (0.35 + beatKick * 0.2).toFixed(2) + ")";
+      ctx.fill();
+
+      // 2. Обрезаем рисование по силуэту сердца
+      ctx.save();
+      traceHeartPath(scaleX, scaleY);
+      ctx.clip();
+
+      // Плотная сетка из мелких слов внутри сердца
+      const fontSize = Math.max(6, Math.round(baseScale * 0.48));
+      const lineHeight = fontSize * 1.14;
+      ctx.font = "700 " + fontSize + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+
+      const unitWidth = ctx.measureText(LOVE_UNIT).width;
+      const heartWidth = 36 * baseScale;
+      const repeatCount = Math.ceil(heartWidth / unitWidth) + 4;
+      const rowText = LOVE_UNIT.repeat(repeatCount);
+
+      // Переливающийся диагональный градиент для букв
+      const lightBoost = Math.round(beatKick * 12);
+      const textGrad = ctx.createLinearGradient(
+        -16 * scaleX,
+        -13 * scaleY,
+        16 * scaleX,
+        17 * scaleY
+      );
+      textGrad.addColorStop(0, "hsl(" + paletteHue(time, 0) + ", 100%, " + (72 + lightBoost) + "%)");
+      textGrad.addColorStop(0.35, "hsl(" + paletteHue(time, 1.3) + ", 100%, " + (74 + lightBoost) + "%)");
+      textGrad.addColorStop(0.7, "hsl(" + paletteHue(time, 2.6) + ", 100%, " + (68 + lightBoost) + "%)");
+      textGrad.addColorStop(1, "hsl(" + paletteHue(time, 3.9) + ", 100%, " + (75 + lightBoost) + "%)");
+
+      ctx.fillStyle = textGrad;
+
+      // Плотные движущиеся строки от верхнего до нижнего края сердца
+      const topY = -13.5 * scaleY;
+      const bottomY = 18.5 * scaleY;
+      let rowIndex = 0;
+
+      for (let y = topY; y <= bottomY; y += lineHeight) {
+        const dir = rowIndex % 2 === 0 ? 1 : -1;
+        const speed = 12 + (rowIndex % 3) * 5;
+        const offset = ((time * speed * dir + rowIndex * 19) % unitWidth + unitWidth) % unitWidth;
+        const startX = -18 * scaleX - unitWidth + offset;
+
+        ctx.fillText(rowText, startX, y);
+        rowIndex++;
+      }
+
+      // Бегущий световой блик поверх текста
+      const sheenPos = ((time * 0.42) % 1.8) - 0.4;
+      const sx1 = (-18 + sheenPos * 36) * scaleX;
+      const sy1 = (-16 + sheenPos * 34) * scaleY;
+      const sheenGrad = ctx.createLinearGradient(
+        sx1 - 6 * scaleX,
+        sy1 - 6 * scaleY,
+        sx1 + 6 * scaleX,
+        sy1 + 6 * scaleY
+      );
+      sheenGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+      sheenGrad.addColorStop(0.5, "rgba(255, 225, 245, " + (0.38 + beatKick * 0.25).toFixed(2) + ")");
+      sheenGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = sheenGrad;
+      ctx.fillRect(-18 * scaleX, -15 * scaleY, 36 * scaleX, 35 * scaleY);
+
+      ctx.restore();
+
+      // 3. Неоновый контур, пульсирующий в такт музыке
+      ctx.globalCompositeOperation = "lighter";
+      traceHeartPath(scaleX, scaleY);
+      ctx.strokeStyle = "hsla(" + h1 + ", 100%, 68%, " + (0.25 + beatKick * 0.35).toFixed(2) + ")";
+      ctx.lineWidth = 6 + beatKick * 6;
+      ctx.stroke();
+
+      ctx.strokeStyle = "hsla(" + h2 + ", 100%, 78%, " + (0.55 + beatKick * 0.35).toFixed(2) + ")";
+      ctx.lineWidth = 1.6 + beatKick * 1.4;
+      ctx.stroke();
+
+      // 4. Мерцающие искры вдоль границы сердца
+      for (const p of edgeSparks) {
+        const t = p.baseT + time * 0.18;
+        const pt = heartPoint(t);
+        const px = (pt.x + p.offset) * scaleX;
+        const py = (pt.y + p.offset) * scaleY;
+        const hue = paletteHue(time, t);
+        const alpha = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(time * 3.2 + p.phase));
+
+        ctx.fillStyle = "hsla(" + hue + ", 100%, 78%, " + alpha.toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(px, py, p.size * (1 + beatKick * 0.8), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+
+      // 5. Искры и слова салюта / нажатий
+      renderBurstItems();
+    }
+
+    animate();
+  </script>
+</body>
+</html>
